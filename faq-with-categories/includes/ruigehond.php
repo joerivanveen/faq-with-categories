@@ -27,7 +27,7 @@ namespace {
 	}
 }
 
-namespace ruigehond_0_5_1 {
+namespace ruigehond_0_6_1 {
 
 	use stdClass;
 
@@ -40,8 +40,6 @@ namespace ruigehond_0_5_1 {
 
 		public function __construct( string $identifier ) {
 			$this->identifier = $identifier; // must be ruigehond###, the unique identifier for this plugin
-			global $wpdb;
-			$this->wpdb = $wpdb;
 			register_shutdown_function( array( $this, '__shutdown' ) );
 		}
 
@@ -52,10 +50,26 @@ namespace ruigehond_0_5_1 {
 			// save the options when changed
 			if (
 				isset( $this->options )
-				&& $this->options_checksum !== md5( json_encode( $this->options ) )
+				&& $this->options_checksum !== md5( wp_json_encode( $this->options ) )
 			) {
 				update_option( $this->identifier, $this->options );
 			}
+		}
+
+		public function deepClone( $object ) {
+			if ( ! is_object( $object ) ) {
+				return $object;
+			}
+			$clone = clone $object;
+			foreach ( $object as $key => $value ) {
+				if ( is_object( $value ) ) {
+					$clone->$key = $this->deepClone( $value );
+				} elseif ( is_array( $value ) ) {
+					$clone->$key = array_map( array( $this, 'deepClone' ), $value );
+				}
+			}
+
+			return $clone;
 		}
 
 		/**
@@ -90,7 +104,7 @@ namespace ruigehond_0_5_1 {
 		 *
 		 * @return returnObject
 		 */
-		public function getReturnObject( $errorMessage = null ): returnObject {
+		public function getReturnObject( ?string $errorMessage = null ): returnObject {
 			return new returnObject( $errorMessage );
 		}
 
@@ -101,14 +115,26 @@ namespace ruigehond_0_5_1 {
 		 * @since 0.3.4
 		 */
 		protected function onSettingsPage( string $plugin_slug ): bool {
-			if ( isset( $_GET['page'] ) && 0 === strpos( $_GET['page'], $plugin_slug ) ) {
+			if ( isset( $_GET['page'] ) && 0 === strpos( sanitize_title( wp_unslash( $_GET['page'] ) ), $plugin_slug ) ) {
 				return true;
 			}
-			if ( isset( $_POST['option_page'] ) && $_POST['option_page'] === $this->identifier ) {
+			if ( isset( $_POST['option_page'] ) && sanitize_title( wp_unslash( $_POST['option_page'] ) ) === $this->identifier ) {
 				return true;
 			}
 
 			return false;
+		}
+
+		protected function useHttps(): bool {
+			if ( isset( $_SERVER['HTTP_X_FORWARDED_PROTO'] ) ) {
+				$protocol = wp_unslash( $_SERVER['HTTP_X_FORWARDED_PROTO'] );
+			} elseif ( isset( $_SERVER['SERVER_PROTOCOL'] ) ) {
+				$protocol = wp_unslash( $_SERVER['SERVER_PROTOCOL'] );
+			} else {
+				$protocol = 'unknown';
+			}
+
+			return 0 === stripos( strtolower( $protocol ), 'https' );
 		}
 
 
@@ -123,7 +149,7 @@ namespace ruigehond_0_5_1 {
 		 */
 		public function loadTranslations( string $text_domain ) {
 			$path = "$text_domain/languages/";
-			load_plugin_textdomain( $text_domain, false, $path );
+			load_plugin_textdomain( $text_domain, '', $path );
 		}
 
 		/**
@@ -139,7 +165,7 @@ namespace ruigehond_0_5_1 {
 		 * @added input check in 0.3.3
 		 */
 		function floatForHumans( ?float $float ): string {
-			if ( null === $float or '' === ( $sunk = (string) $float ) ) {
+			if ( null === $float || '' === ( $sunk = (string) $float ) ) {
 				return '';
 			}
 			// floating point not accurate... https://stackoverflow.com/questions/4921466/php-rounding-error
@@ -208,13 +234,14 @@ namespace ruigehond_0_5_1 {
 		private function getOptions(): array {
 			if ( false === isset( $this->options ) ) {
 				$temp = get_option( $this->identifier );
-				if ( $temp and is_array( $temp ) ) {
+				if ( $temp && is_array( $temp ) ) {
 					$this->options = $temp;
 				} else {
 					$this->options = array();
 				}
-				$this->options_checksum = md5( json_encode( $this->options ) );
+				$this->options_checksum = md5( wp_json_encode( $this->options ) );
 			}
+
 			return $this->options;
 		}
 
@@ -238,9 +265,10 @@ namespace ruigehond_0_5_1 {
 		 * @return int the id of the inserted row, or 0 on failure
 		 */
 		public function insertDb( string $table_name, array $values ): int {
-			$rows_affected = $this->wpdb->insert( $table_name, $values );
+			global $wpdb;
+			$rows_affected = $wpdb->insert( $table_name, $values );
 			if ( 1 === $rows_affected ) {
-				return $this->wpdb->insert_id ?: PHP_INT_MAX; // var holds the last inserted id
+				return $wpdb->insert_id ?: PHP_INT_MAX; // var holds the last inserted id
 			} else {
 				return 0;
 			}
@@ -256,6 +284,7 @@ namespace ruigehond_0_5_1 {
 		 */
 		public function upsertDb( string $table_name, array $values, array $where ): int {
 			$prepared_values = array( $table_name );
+			global $wpdb;
 			ob_start();
 			echo 'SELECT EXISTS (SELECT 1 FROM %i WHERE 1=1';
 
@@ -271,27 +300,110 @@ namespace ruigehond_0_5_1 {
 
 			echo ');';
 
-			$sql_exists = $this->wpdb->prepare( ob_get_clean(), $prepared_values );
-			$row_exists = $this->wpdb->get_var( $sql_exists );
+			$row_exists = $wpdb->get_var( $wpdb->prepare( ob_get_clean(), $prepared_values ) );
 			if ( $row_exists ) {
-				return - $this->wpdb->update( $table_name, $values, $where );
+				if ( 0 === ( $affected = $wpdb->update( $table_name, $values, $where ) ) ) {
+					return - 1;
+				}
+
+				return - ( (int) $affected );
 			}
 
 			return $this->insertDb( $table_name, $values + $where );
 		}
 
+		/**
+		 * Uses $create_sql to create a table $table_name, when it does not already exist.
+		 * Will die upon an error, so WordPress will display the message and not activate the plugin.
+		 *
+		 * @param string $table_name
+		 * @param string $create_sql
+		 *
+		 * @return void
+		 */
+		protected function ensureTable( string $table_name, string $create_sql ): void {
+			global $wpdb;
+			if ( false === $this->tableExists( $table_name ) ) {
+				$wpdb->query( $wpdb->prepare( $create_sql, $table_name ) );
+				if ( '' !== ( $error = $wpdb->last_error ) ) {
+					echo esc_html( "Ensure table $table_name:\n" );
+					die( esc_html( $error ) );
+				}
+			}
+		}
+
+		protected function tableExists( string $table_name ): bool {
+			global $wpdb;
+
+			return $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s;', $table_name ) ) === $table_name;
+		}
+
 		public static function randomString(
-			int    $length,
-			string $key_space = '0123456789abcdefghijklmnopqrstuvwxyz'
-		): string
-		{
+			int $length,
+			string $key_space = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
+		): string {
 			$pieces = [];
-			$max = strlen($key_space) - 1;
-			for ($i = 0; $i < $length; ++$i) {
-				$pieces [] = $key_space[\random_int(0, $max)];
+			$max    = strlen( $key_space ) - 1;
+			for ( $i = 0; $i < $length; ++ $i ) {
+				$pieces [] = $key_space[ \random_int( 0, $max ) ];
 			}
 
-			return implode('', $pieces);
+			return implode( '', $pieces );
+		}
+
+		/**
+		 * Get the float correctly from a string
+		 *
+		 * @param $var
+		 * @param string $decimal_separator optional, either ‘,’ or ‘.’, default ‘.’
+		 * @param float|null $default optional, default to return when conversion of $var is not possible
+		 *
+		 * @return float|null
+		 */
+		public static function asFloat( $var, string $decimal_separator = '.', ?float $default = null ): ?float {
+			if ( (string) ( $float = (float) $var ) === trim( (string) $var, '0' ) ) {
+				return $float;
+			} // return correctly formatted vars immediately
+			if ( '.' === $decimal_separator ) {
+				$var = str_replace( array( ',', ' ' ), '', (string) $var );
+			} else {
+				$var = str_replace( ',', '.', str_replace( array( '.', ' ' ), '', (string) $var ) );
+			}
+
+			// convert to float
+			if ( is_numeric( $var ) ) {
+				return (float) $var;
+			}
+
+			return $default;
+		}
+
+		public static function asPrice( $price, string $decimal_separator = '.' ): string {
+			$thousands_separator = '.' === $decimal_separator ? ',' : '.';
+
+			return number_format( self::asFloat( $price, $decimal_separator ), 2, $decimal_separator, $thousands_separator );
+		}
+
+		public static function getDate( string $value, ?\DateTimeZone $timezone = null ): ?\DateTimeImmutable {
+			// parse the date, it should be YYYY-MM-DD HH:MM:SS.milliseconds+timezone diff compared to UTC
+			if ( ( $dt = \DateTimeImmutable::createFromFormat( 'Y-m-d G:i:s O', $value, $timezone ) ) ) {
+				return $dt;
+			} elseif ( ( $dt = \DateTimeImmutable::createFromFormat( 'Y-m-d\TG:i:s O', $value, $timezone ) ) ) { // official, used by eg Instagram
+				return $dt;
+			} elseif ( ( $dt = \DateTimeImmutable::createFromFormat( 'Y-m-d G:i:s.u O', $value, $timezone ) ) ) {
+				return $dt;
+			} elseif ( ( $dt = \DateTimeImmutable::createFromFormat( 'Y-m-d G:i:s.u', $value, $timezone ) ) ) {
+				return $dt;
+			} elseif ( ( $dt = \DateTimeImmutable::createFromFormat( 'Y-m-d G:i:s', $value, $timezone ) ) ) {
+				return $dt;
+			} elseif ( ( $dt = \DateTimeImmutable::createFromFormat( 'Y-m-d G:i', $value, $timezone ) ) ) {
+				return $dt;
+			} elseif ( ( $dt = \DateTimeImmutable::createFromFormat( 'Y-m-d', $value, $timezone ) ) ) {
+				return $dt->setTime( 12, 0 ); // when no time is given, set in the middle
+			}
+
+			//if ($dt === false or array_sum($dt::getLastErrors())) {}
+			return null;
 		}
 	}
 
@@ -304,7 +416,9 @@ namespace ruigehond_0_5_1 {
 	class returnObject {
 
 		// public vars will be used by json_encode, private ones will not
-		public $success, $messages, $question, $data = array(), $has_error = false;
+		public bool $success, $has_error = false;
+		public array $messages, $data = array();
+		public questionObject $question;
 
 		/**
 		 * Constructs the returnObject with a default success value of false
@@ -313,7 +427,7 @@ namespace ruigehond_0_5_1 {
 		 *
 		 * @since   0.2.0
 		 */
-		public function __construct( string $errorMessage = null ) {
+		public function __construct( ?string $errorMessage = null ) {
 			$this->success   = false;
 			$this->messages  = [];
 			$this->has_error = false;
@@ -346,7 +460,7 @@ namespace ruigehond_0_5_1 {
 		 * @since 0.2.0
 		 */
 		public function add_message( string $messageText, string $level = 'log' ) { // possible levels are 'log', 'warn' and 'error'
-			$msg              = new stdClass;
+			$msg              = new stdClass();
 			$msg->text        = $messageText;
 			$msg->level       = $level;
 			$this->messages[] = $msg;
@@ -384,9 +498,10 @@ namespace ruigehond_0_5_1 {
 	}
 
 	class questionObject {
-		public $text, $answers;
+		public string $text;
+		public array $answers;
 
-		public function __construct( $text = null ) {
+		public function __construct( string $text = '' ) {
 			$this->text = $text;
 		}
 
@@ -410,4 +525,4 @@ namespace ruigehond_0_5_1 {
 			// if data is null it means javascript doesn't have to send anything back
 		}
 	}
-} // end of namespace ruigehond_0_5_1
+} // end of namespace ruigehond_0_6_1

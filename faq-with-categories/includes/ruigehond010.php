@@ -5,11 +5,11 @@ declare( strict_types=1 );
 namespace ruigehond010;
 
 // TODO have querystring selection of category work without filter being present on the page
-use ruigehond_0_5_1;
+use ruigehond_0_6_1;
 
 defined( 'ABSPATH' ) or die();
 
-class ruigehond010 extends ruigehond_0_5_1\ruigehond {
+class ruigehond010 extends ruigehond_0_6_1\ruigehond {
 	private $basename, $database_version, $taxonomies, $slug, $choose_option, $choose_all, $search_faqs, $table_prefix,
 		$more_button_text, $no_results_warning, $max, $max_ignore_elsewhere,
 		$order_table, $header_tag,
@@ -19,9 +19,11 @@ class ruigehond010 extends ruigehond_0_5_1\ruigehond {
 	private $terms;
 
 	public function __construct( $basename ) {
+		global $wpdb;
 		parent::__construct( 'ruigehond010' );
 		$this->basename     = $basename;
-		$wp_prefix          = $this->wpdb->prefix;
+		$this->wpdb         = $wpdb;
+		$wp_prefix          = $wpdb->prefix;
 		$this->table_prefix = "{$wp_prefix}ruigehond010_";
 		$this->order_table  = "{$wp_prefix}ruigehond010_taxonomy_o";
 		// set some options
@@ -29,19 +31,14 @@ class ruigehond010 extends ruigehond_0_5_1\ruigehond {
 		$this->taxonomies              = $this->getOption( 'taxonomies', 'category' );
 		$this->slug                    = $this->getOption( 'slug', 'ruigehond010_faq' ); // standard the post_type is used by WP
 		$this->title_links_to_overview = $this->getOption( 'title_links_to_overview', false );
-		$this->choose_option           = $this->getOption( 'choose_option', __( 'Choose option', 'faq-with-categories' ) );
-		$this->choose_all              = $this->getOption( 'choose_all', __( 'All', 'faq-with-categories' ) );
 		$this->header_tag              = $this->getOption( 'header_tag', 'h4' );
 		$this->schema_on_single_page   = $this->getOption( 'schema_on_single_page', false );
-		$this->search_faqs             = $this->getOption( 'search_faqs', __( 'Search faqs', 'faq-with-categories' ) );
 		$this->exclude_from_search     = $this->getOption( 'exclude_from_search', true );
 		$this->exclude_from_count      = $this->getOption( 'exclude_from_count', true );
 		$this->queue_frontend_css      = $this->getOption( 'queue_frontend_css', true );
 		$this->open_first_faq_on_page  = $this->getOption( 'open_first_faq_on_page', true );
 		// more_button_text and max are only used in javascript, attach them to the ruigehond010_faq element as data
 		$this->max_ignore_elsewhere = $this->getOption( 'max_ignore_elsewhere', false );
-		$this->more_button_text     = $this->getOption( 'more_button_text', __( 'Show more', 'faq-with-categories' ) );
-		$this->no_results_warning   = $this->getOption( 'no_results_warning', __( 'No results found', 'faq-with-categories' ) );
 		$this->max                  = $this->getOption( 'max', 5 );
 		// Add custom callback for taxonomy counter, if we do not want the faq posts to be counted towards the total
 		if ( true === $this->exclude_from_count ) {
@@ -56,6 +53,12 @@ class ruigehond010 extends ruigehond_0_5_1\ruigehond {
 	}
 
 	public function initialize() {
+		$this->loadTranslations( 'faq-with-categories' );
+		$this->choose_option      = $this->getOption( 'choose_option', __( 'Choose option', 'faq-with-categories' ) );
+		$this->choose_all         = $this->getOption( 'choose_all', __( 'All', 'faq-with-categories' ) );
+		$this->search_faqs        = $this->getOption( 'search_faqs', __( 'Search faqs', 'faq-with-categories' ) );
+		$this->more_button_text   = $this->getOption( 'more_button_text', __( 'Show more', 'faq-with-categories' ) );
+		$this->no_results_warning = $this->getOption( 'no_results_warning', __( 'No results found', 'faq-with-categories' ) );
 		/**
 		 * register custom post type for faqs
 		 */
@@ -467,7 +470,7 @@ class ruigehond010 extends ruigehond_0_5_1\ruigehond {
 		return $return_arr;
 	}
 
-	public function handle_input( $args ): ruigehond_0_5_1\returnObject {
+	public function handle_input( $args ): ruigehond_0_6_1\returnObject {
 		$returnObject = $this->getReturnObject();
 		$wp_prefix    = $this->wpdb->prefix;
 		if ( isset( $args['id'] ) ) {
@@ -718,8 +721,7 @@ class ruigehond010 extends ruigehond_0_5_1\ruigehond {
 		echo esc_html__( 'Some pages may not be able to output schema, check if you use a specific category or limited quantity on those pages.', 'faq-with-categories' );
 		echo '</p>';
 
-		global $wpdb;
-		$rows     = $wpdb->get_results( "SELECT ID, post_title, post_name, post_content, post_status FROM $wpdb->posts WHERE post_type NOT IN ('revision');", OBJECT );
+		$rows     = $this->wpdb->get_results( "SELECT ID, post_title, post_name, post_content, post_status FROM {$this->wpdb->posts} WHERE post_type NOT IN ('revision');", OBJECT );
 		$edit     = get_admin_url();
 		$main     = $this->getOption( 'faq_page_slug' );
 		$post_ids = $this->getOption( 'post_ids' );
@@ -736,7 +738,7 @@ class ruigehond010 extends ruigehond_0_5_1\ruigehond {
 				echo '<tr>';
 				echo '<td><a href="', $edit, 'post.php?action=edit&post=', $post_id, '">', $row->post_title, '</a></td>';
 				//echo '<td>', $main, ', ', $row->post_name, '</td>';
-				echo '<td><a href="', get_permalink($post_id), '">View</a></td>';
+				echo '<td><a href="', get_permalink( $post_id ), '">View</a></td>';
 				if ( $this->schema_on_single_page ) {
 					echo '<td>&nbsp;</td>';
 				} else {
@@ -918,7 +920,7 @@ class ruigehond010 extends ruigehond_0_5_1\ruigehond {
 					$options[ $key ] = ( $value === '1' || $value === true );
 					break;
 				case 'slug':
-					if ( ( $value = sanitize_title( $value ) ) !== $options['slug'] ) {
+					if ( ( $value = sanitize_title( $value ) ) !== ( $options['slug'] ?? '' ) ) {
 						$options['slug'] = $value;
 						// flag for flush_rewrite_rules upon reload of the settings page
 						update_option( 'ruigehond010_flag_flush_rewrite_rules', 'yes', true );

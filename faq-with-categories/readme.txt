@@ -3,9 +3,9 @@ Contributors: ruigehond
 Tags: faq, frequently, asked, questions, answers
 Donate link: https://www.paypal.com/cgi-bin/webscr?cmd=_donations&business=hallo@ruigehond.nl&lc=US&item_name=FAQ+with+categories+plugin&no_note=0&cn=&currency_code=EUR&bn=PP-DonationsBF:btn_donateCC_LG.gif:NonHosted
 Requires at least: 6.2
-Tested up to: 7.0
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.5.1
+Stable tag: 1.5.2
 License: GPLv3
 
 Easy to manage FAQ with categories, including accordion, filter, search and show more functionality.
@@ -92,6 +92,8 @@ Upon uninstall FAQ with categories removes its own options and taxonomy sorting 
 4. The categories can be coupled to a page, and you can order them as well
 
 == Changelog ==
+
+1.5.2: compatibility with php 8.5, stop loading translations too soon
 
 1.5.1: prevent upgrade statement to run for every admin request
 

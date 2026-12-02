@@ -5,9 +5,9 @@ declare( strict_types=1 );
 Plugin Name: FAQ with categories
 Plugin URI: https://github.com/joerivanveen/faq-with-categories
 Description: Easy to maintain FAQ and answer plugin with categories.
-Version: 1.5.1
+Version: 1.5.2
 Requires at least: 6.0
-Tested up to: 7.0
+Tested up to: 7.2
 Requires PHP: 7.4
 Author: Joeri van Veen
 Author URI: https://wp-developer.eu
@@ -16,7 +16,7 @@ Text Domain: faq-with-categories
 Domain Path: /languages/
 */
 defined( 'ABSPATH' ) || die();
-const RUIGEHOND010_VERSION = '1.5.1';
+const RUIGEHOND010_VERSION = '1.5.2';
 $ruigehond010_basename = plugin_basename( __FILE__ );
 $ruigehond010_dirname  = dirname( __FILE__ );
 if ( ! class_exists( 'ruigehond_0_5_1\ruigehond', false ) ) {
